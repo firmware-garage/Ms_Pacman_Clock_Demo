@@ -333,8 +333,8 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
       drawCornerClock();
       // "10mm?" - lowercase m's draw one pixel shorter (see drawSmallText);
       // the ? alternates one space over and back.
-      drawSmallText(20, 2, "10mm", C_WHITE);
-      drawSmallText(((t / 400) % 2) ? 40 : 36, 2, "?", C_YELLOW);
+      drawSmallText(12, 2, "10mm", C_WHITE);
+      drawSmallText(((t / 400) % 2) ? 32 : 28, 2, "?", C_YELLOW);
       uint16_t cols[] = {C_RED, C_PINK, C_CYAN, C_ORANGE};
       for (int i = 0; i < 4; i++) {
         drawGhost(6 + i * 13, 21, cols[i]);
