@@ -99,10 +99,19 @@ void drawSmallText(int x, int y, const char* str, uint16_t color) {
     else if (c == '?') idx = 39;
 
     if (idx >= 0) {
-      // Lowercase 'm' draws one pixel shorter than cap height (top row
-      // skipped, baseline unchanged) so "10mm" reads as millimetres.
-      int r0 = (c == 'm') ? 1 : 0;
-      for (int r = r0; r < 5; r++)
+      // Lowercase 'm': one pixel shorter than cap height, and the middle
+      // pixel of the top row dropped one row, so it reads as an m (two
+      // stems with a dip) instead of an n. Rows: 101 / 111 / 101 / 101.
+      if (c == 'm') {
+        static const uint8_t M_ROWS[4] = {0x5, 0x7, 0x5, 0x5};
+        for (int r = 0; r < 4; r++)
+          for (int col = 0; col < 3; col++)
+            if (M_ROWS[r] & (1 << (2 - col)))
+              dma_display->drawPixel(cx + col, y + 1 + r, color);
+        cx += 4;
+        continue;
+      }
+      for (int r = 0; r < 5; r++)
         for (int col = 0; col < 3; col++)
           if (FONT_3X5[idx][r] & (1 << (2 - col)))
             dma_display->drawPixel(cx + col, y + r, color);
