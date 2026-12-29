@@ -283,6 +283,9 @@ void setup() {
   };
   HUB75_I2S_CFG mxconfig(PANEL_RES_X, PANEL_RES_Y, PANEL_CHAIN, _pins);
   mxconfig.clkphase = false;
+  mxconfig.i2sspeed = HUB75_I2S_CFG::HZ_16M;  // Up from default HZ_10M (try HZ_15M or HZ_16M if glitchy)
+  mxconfig.min_refresh_rate = 120;            // Up from default 60 Hz floor (try 180-240 for camera recording)
+  mxconfig.latch_blanking = 2;                // Keeps row-blanking overhead minimal (bump to 2 if rows ghost)
 #ifdef USE_FM6126A
   mxconfig.driver = HUB75_I2S_CFG::FM6126A;
 #endif
