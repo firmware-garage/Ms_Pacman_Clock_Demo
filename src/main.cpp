@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <ArduinoOTA.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include "cutscenes.h"
 
@@ -42,6 +43,7 @@ bool autoCycle = true;
 int brightnessVal = 120;
 uint32_t virtualTimeMs = 0;
 uint32_t lastFrameMs = 0;
+bool otaInProgress = false;
 
 // ==========================================
 // 2. FONTS & SPRITES (NATIVE 64x32)
@@ -97,7 +99,10 @@ void drawSmallText(int x, int y, const char* str, uint16_t color) {
     else if (c == '?') idx = 39;
 
     if (idx >= 0) {
-      for (int r = 0; r < 5; r++)
+      // Lowercase 'm' draws one pixel shorter than cap height (top row
+      // skipped, baseline unchanged) so "10mm" reads as millimetres.
+      int r0 = (c == 'm') ? 1 : 0;
+      for (int r = r0; r < 5; r++)
         for (int col = 0; col < 3; col++)
           if (FONT_3X5[idx][r] & (1 << (2 - col)))
             dma_display->drawPixel(cx + col, y + r, color);
@@ -156,20 +161,38 @@ void drawJunior(int x, int y, bool mouthOpen, bool hasPropeller) {
   }
 }
 
-void drawMinivan(int x, int y, uint16_t color) {
-  dma_display->fillRect(x + 2, y, 13, 3, color);
+void drawMinivan(int x, int y, uint16_t color, uint16_t windowColor) {
+  if (windowColor == 0xFFFF) windowColor = C_CYAN; // default sentinel
+  // Cabin filled out to the rear edge so the back runs straight down;
+  // only the nose (right) steps in.
+  dma_display->fillRect(x, y, 15, 3, color);
   dma_display->fillRect(x, y + 3, 16, 4, color);
-  dma_display->fillRect(x + 4, y + 1, 3, 2, C_CYAN);
-  dma_display->fillRect(x + 9, y + 1, 4, 2, C_CYAN);
+  dma_display->fillRect(x + 2, y + 1, 3, 2, windowColor);
+  dma_display->fillRect(x + 8, y + 1, 4, 2, windowColor);
+  dma_display->drawPixel(x + 15, y + 4, C_WHITE); // Headlight
   dma_display->fillRect(x + 2, y + 7, 3, 2, C_GRAY);
   dma_display->fillRect(x + 11, y + 7, 3, 2, C_GRAY);
 }
 
+void drawCarTilted(int x, int y, uint16_t color, int frontLift, int rearLift) {
+  // Body and cabin drawn column by column, lift interpolated between
+  // the rear wheel (col 2) and front wheel (col 8), so the car pitches
+  // as each wheel rides over a bump.
+  for (int col = 0; col < 12; col++) {
+    float f = (col - 2) / 6.0f;
+    if (f < 0) f = 0;
+    if (f > 1) f = 1;
+    int lift = (int)(rearLift + (frontLift - rearLift) * f + 0.5f);
+    dma_display->drawFastVLine(x + col, y + 2 - lift, 3, color);
+    if (col >= 3 && col <= 8)
+      dma_display->drawFastVLine(x + col, y - lift, 2, color);
+  }
+  dma_display->fillRect(x + 2, y + 5 - rearLift, 2, 2, C_GRAY);
+  dma_display->fillRect(x + 8, y + 5 - frontLift, 2, 2, C_GRAY);
+}
+
 void drawCar(int x, int y, uint16_t color) {
-  dma_display->fillRect(x + 3, y, 6, 2, color);
-  dma_display->fillRect(x, y + 2, 12, 3, color);
-  dma_display->fillRect(x + 2, y + 5, 2, 2, C_GRAY);
-  dma_display->fillRect(x + 8, y + 5, 2, 2, C_GRAY);
+  drawCarTilted(x, y, color, 0, 0);
 }
 
 void drawBattery(int x, int y) {
@@ -287,6 +310,32 @@ void setup() {
   Serial.print("AP IP: ");
   Serial.println(WiFi.softAPIP());
 
+  // OTA updates over the AP: join "MsPacMan-Demo", then upload to
+  // 192.168.4.1 (PlatformIO env esp32-s3-ota, or Arduino IDE network port).
+  ArduinoOTA.setHostname("MsPacMan-Demo");
+  ArduinoOTA.setPassword("mspacman");
+  ArduinoOTA.onStart([]() {
+    otaInProgress = true;
+    dma_display->clearScreen();
+    drawSmallText(16, 8, "UPDATING", C_YELLOW);
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    int w = total ? (int)((progress * 56) / total) : 0;
+    dma_display->drawRect(3, 18, 58, 6, C_BLUE);
+    if (w > 0) dma_display->fillRect(4, 19, w, 4, C_GREEN);
+  });
+  ArduinoOTA.onEnd([]() {
+    dma_display->clearScreen();
+    drawSmallText(22, 12, "DONE!", C_GREEN);
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    otaInProgress = false;
+    dma_display->clearScreen();
+    drawSmallText(10, 12, "OTA ERROR", C_RED);
+    Serial.printf("OTA error %u\n", error);
+  });
+  ArduinoOTA.begin();
+
   server.on("/", handleRoot);
   server.on("/set", handleSet);
   server.begin();
@@ -296,6 +345,8 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  ArduinoOTA.handle();
+  if (otaInProgress) { delay(10); return; }
 
   uint32_t now = millis();
   uint32_t dt = now - lastFrameMs;

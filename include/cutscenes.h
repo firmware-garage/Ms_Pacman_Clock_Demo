@@ -13,7 +13,8 @@ void drawSmallText(int x, int y, const char* str, uint16_t color);
 void drawGhost(int x, int y, uint16_t bodyColor, bool shades = false);
 void drawMsPacMan(int x, int y, bool mouthOpen, bool flipX = false, bool hasBow = true);
 void drawJunior(int x, int y, bool mouthOpen, bool hasPropeller = true);
-void drawMinivan(int x, int y, uint16_t color);
+void drawMinivan(int x, int y, uint16_t color, uint16_t windowColor = 0xFFFF);
+void drawCarTilted(int x, int y, uint16_t color, int frontLift, int rearLift);
 void drawCar(int x, int y, uint16_t color);
 void drawBattery(int x, int y);
 void drawStork(int x, int y, bool hasBundle);
@@ -26,7 +27,7 @@ struct SceneInfo {
   uint32_t durationMs;
 };
 
-const int TOTAL_SCENES = 27;
+const int TOTAL_SCENES = 29;
 
 const SceneInfo SCENES[TOTAL_SCENES] = {
   {"0. Main Clock + Chase", 12000},
@@ -53,9 +54,11 @@ const SceneInfo SCENES[TOTAL_SCENES] = {
   {"21. Curfew Flashlight Check", 8000},
   {"22. 12:00 PM Lunch Truce", 7000},
   {"23. Afternoon Coffee Refill", 7000},
-  {"24. Ghost Pit Crew Stop", 7000},
+  {"24. Pit Stop: Ms. Pac-Man", 7000},
   {"25. Power Pellet Sugar Rush", 7000},
-  {"26. Weekend No Alarm", 7000}
+  {"26. Weekend No Alarm", 7000},
+  {"27. High-Score Chase", 7000},
+  {"28. Midnight Snack", 7000}
 };
 
 inline void drawCornerClock() {
@@ -187,7 +190,7 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
       dma_display->drawFastVLine(31, dy + 1, 3, C_GRAY);
       drawJunior(28, dy + 4, chomp, false);
       drawGhost(28, 17, C_RED);
-      drawSmallText(2, 26, "OUT FOR DELIVERY", C_ORANGE);
+      drawSmallText(0, 26, "OUT FOR DELIVERY", C_ORANGE);
       break;
     }
 
@@ -242,7 +245,11 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
       drawSmallText(2, 8, "STUDENT", C_WHITE);
       drawSmallText(2, 14, "DRIVER", C_WHITE);
       int cx = 22 + (int)(p * 26);
-      drawCar(cx, 22, C_GREEN);
+      // Bump over the right-hand cone (x=46): front wheel first, then rear.
+      // Front wheel spans cx+8..cx+9, rear wheel cx+2..cx+3.
+      int frontLift = (cx >= 36 && cx <= 39) ? 2 : (cx == 35 || cx == 40) ? 1 : 0;
+      int rearLift  = (cx >= 42 && cx <= 45) ? 2 : (cx == 41 || cx == 46) ? 1 : 0;
+      drawCarTilted(cx, 22, C_GREEN, frontLift, rearLift);
       // Traffic cones
       dma_display->drawPixel(18, 27, C_ORANGE); dma_display->drawFastHLine(17, 28, 3, C_ORANGE);
       dma_display->drawPixel(46, 27, C_ORANGE); dma_display->drawFastHLine(45, 28, 3, C_ORANGE);
@@ -312,7 +319,7 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
     case 17: { // 15. Check Engine Light
       drawCornerClock();
       drawSmallText(2, 2, "CEL ON", C_ORANGE);
-      drawMinivan(4, 17, C_GREEN);
+      drawMinivan(4, 17, C_GREEN, C_BLACK);
       if (((t / 300) % 2) == 0) {
         dma_display->fillRect(19, 13, 5, 3, C_ORANGE); // Engine icon
         dma_display->drawFastHLine(20, 12, 3, C_ORANGE);
@@ -324,7 +331,10 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
 
     case 18: { // 16. Where Is The 10mm?
       drawCornerClock();
-      drawSmallText(2, 2, "WHERE 10MM", C_WHITE);
+      // "10mm?" - lowercase m's draw one pixel shorter (see drawSmallText);
+      // the ? alternates one space over and back.
+      drawSmallText(20, 2, "10mm", C_WHITE);
+      drawSmallText(((t / 400) % 2) ? 40 : 36, 2, "?", C_YELLOW);
       uint16_t cols[] = {C_RED, C_PINK, C_CYAN, C_ORANGE};
       for (int i = 0; i < 4; i++) {
         drawGhost(6 + i * 13, 21, cols[i]);
@@ -395,14 +405,15 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
       break;
     }
 
-    case 24: { // 22. Ghost Pit Crew Stop
+    case 24: { // 24. Pit Stop: Ms. Pac-Man (replaces Ghost Pit Crew Stop)
       drawCornerClock();
       drawSmallText(2, 2, "PIT STOP", C_CYAN);
       bool lifted = (p > 0.25f && p < 0.75f);
-      drawCar(24, lifted ? 19 : 21, C_GREEN);
-      drawGhost(15, 20, C_CYAN);
-      drawGhost(42, 20, C_ORANGE);
-      if (lifted) dma_display->drawFastVLine(31, 26, 4, C_RED); // Jack
+      drawMsPacMan(4, 22, false, false, true);
+      drawGhost(14, 22, C_CYAN);
+      drawCar(28, lifted ? 19 : 21, C_GREEN);
+      if (lifted) dma_display->drawFastVLine(33, 26, 4, C_RED); // Jack
+      drawGhost(46, 22, C_ORANGE);
       break;
     }
 
@@ -428,6 +439,38 @@ inline void renderScene(int id, uint32_t t, uint32_t dur) {
       int zy = 16 - ((t / 350) % 7);
       dma_display->drawPixel(14, zy, C_CYAN);
       dma_display->drawPixel(36, zy - 1, C_CYAN);
+      break;
+    }
+
+    case 27: { // 27. High-Score Chase
+      drawCornerClock();
+      drawSmallText(2, 2, "HI SCORE", C_YELLOW);
+      for (int x = 1; x < 63; x += 2) dma_display->drawPixel(x, 23, C_BLUE);
+      int pacX = (int)(p * 64);
+      int ghX1 = (pacX - 18 + 64) % 64;
+      int ghX2 = (pacX - 36 + 64) % 64;
+      for (int px = 4; px < 60; px += 4)
+        if (px > pacX + 7) dma_display->drawPixel(px, 27, C_PELLET);
+      drawGhost(ghX2, 24, C_PINK);
+      drawGhost(ghX1, 24, C_RED);
+      drawMsPacMan(pacX, 24, chomp, false, true);
+      break;
+    }
+
+    case 28: { // 28. Midnight Snack
+      drawCornerClock();
+      drawSmallText(2, 8, "MIDNIGHT SNACK", C_PINK);
+      dma_display->drawPixel(4, 24, C_PELLET);
+      dma_display->drawPixel(8, 24, C_PELLET);
+      drawMsPacMan(16, 20, chomp, false, true);
+      // Power pellet: blinks 3x3 / 2x2
+      if (((t / 400) % 2) == 0) dma_display->fillRect(30, 21, 3, 3, C_WHITE);
+      else dma_display->fillRect(30, 21, 2, 2, C_WHITE);
+      int zy = 13 - ((t / 350) % 7);
+      drawSmallText(42, zy, "Z", C_WHITE);
+      drawSmallText(54, zy - 1, "Z", C_WHITE);
+      drawGhost(40, 20, C_RED);
+      drawGhost(52, 20, C_CYAN);
       break;
     }
   }
